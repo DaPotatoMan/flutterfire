@@ -16,6 +16,23 @@ import 'package:http_parser/http_parser.dart';
 import '../interop/auth.dart' as auth_interop;
 import '../interop/multi_factor.dart' as multi_factor_interop;
 
+/// The credential of a failed sign-in, with the web credential it was read
+/// from. Only the web credential holds the pending token that Firebase needs to
+/// finish the sign-in, for example with an Apple ID token that can be used only
+/// once.
+class _WebErrorCredential extends OAuthCredential {
+  _WebErrorCredential(this.webCredential)
+    : super(
+        providerId: webCredential.providerId.toDart,
+        signInMethod: webCredential.signInMethod.toDart,
+        accessToken: webCredential.accessToken?.toDart,
+        secret: webCredential.secret?.toDart,
+        idToken: webCredential.idToken?.toDart,
+      );
+
+  final auth_interop.OAuthCredential webCredential;
+}
+
 bool _hasFirebaseAuthErrorCodeAndMessage(JSError e) {
   if (e.name?.toDart == 'FirebaseError') {
     String code = e.code?.toDart ?? '';
@@ -87,16 +104,9 @@ FirebaseAuthException getFirebaseAuthException(
     exception,
   );
 
-  OAuthCredential? credential;
-
-  if (authJsCredential != null) {
-    credential = OAuthProvider(authJsCredential.providerId.toDart).credential(
-      signInMethod: authJsCredential.signInMethod.toDart,
-      accessToken: authJsCredential.accessToken?.toDart,
-      secret: authJsCredential.secret?.toDart,
-      idToken: authJsCredential.idToken?.toDart,
-    );
-  }
+  final credential = authJsCredential == null
+      ? null
+      : _WebErrorCredential(authJsCredential);
 
   if (!_hasFirebaseAuthErrorCodeAndMessage(exception)) {
     return FirebaseAuthException(
@@ -433,6 +443,10 @@ AuthCredential? convertWebOAuthCredential(
 auth_interop.OAuthCredential? convertPlatformCredential(
   AuthCredential credential,
 ) {
+  if (credential is _WebErrorCredential) {
+    return credential.webCredential;
+  }
+
   if (credential is EmailAuthCredential) {
     if (credential.emailLink != null) {
       return auth_interop.EmailAuthProvider.credentialWithLink(
